@@ -92,7 +92,12 @@ button{font:inherit;color:inherit}
 .chip.nice{color:var(--gold);border-color:rgba(255,204,77,.5);background:rgba(255,204,77,.1)}
 .chip.naughty{color:#ffa3b0;border-color:rgba(255,66,88,.55);background:rgba(255,66,88,.12)}
 .chip.none{color:var(--muted);border-color:var(--line)}
-.empty{padding:28px 20px;border:1px dashed var(--line2);border-radius:18px;text-align:center;color:var(--muted);font-family:var(--mono)}
+.setup{grid-column:1/-1;max-width:660px;padding:clamp(18px,4vw,26px);border-radius:18px;border:1px solid rgba(255,204,77,.5);background:linear-gradient(155deg,rgba(26,54,108,.94),rgba(7,17,40,.96));box-shadow:0 0 30px rgba(255,204,77,.12)}
+.setup h3{font:700 clamp(22px,4.6vw,28px)/1.15 var(--disp);margin:0;color:var(--gold)}
+.setup p{margin:8px 0 18px;color:#d4e8f6}
+.setup .btn{min-height:52px;padding-inline:28px;font-size:17px}
+.tipnote{margin:16px 0 0;padding:12px 14px;border-radius:12px;border:1px solid rgba(47,227,207,.5);background:rgba(47,227,207,.1);color:#d9fbf6}
+.empty{grid-column:1/-1;padding:28px 20px;border:1px dashed var(--line2);border-radius:18px;text-align:center;color:var(--muted);font-family:var(--mono)}
 .foot{margin:30px 0 0;font:13px/1.5 var(--mono);color:rgba(159,189,214,.7)}
 @media(max-width:600px){.strip{grid-template-columns:repeat(2,minmax(0,1fr))}.strip .c3{display:none}.topline .x{display:none}.go span{display:none}}
 
@@ -434,7 +439,7 @@ button{font:inherit;color:inherit}
     <div class="cell"><small>Elf field reports today</small><b id="rep">--</b></div>
     <div class="cell c3"><small>Mainframe link</small><b>Secure · North Pole</b></div>
    </div>
-   <div class="kh"><h2>Choose a subject to scan</h2><p>Tap a profile to begin. A full scan takes about 30 seconds and needs a steady thumb.</p></div>
+   <div class="kh" id="kh"><h2>Choose a subject to scan</h2><p>Tap a profile to begin. A full scan takes about 30 seconds and needs a steady thumb.</p></div>
    <div class="kids" id="kids"></div>
    <p class="foot">Classified equipment of Santa’s Workshop, North Pole. If found, return to the nearest elf.</p>
   </div>
@@ -630,10 +635,14 @@ const store={ok:true,
 const uid=()=>Math.random().toString(36).slice(2,8)+Date.now().toString(36).slice(-5);
 const blankOv=()=>({mode:'default',deeds:[],notes:[],actions:[],days:3,once:false});
 const strs=a=>Array.isArray(a)?a.map(x=>String(x).trim().slice(0,160)).filter(Boolean).slice(0,6):[];
-function seed(){return {v:1,sound:true,pin:null,kids:[{id:uid(),name:'Alex',age:9,avatar:'🦌',ov:blankOv(),hist:[]}]}}
+function seed(){return {v:2,sound:true,pin:null,kids:[]}}
 function normalize(d){
  if(!d||typeof d!=='object'||!Array.isArray(d.kids)) return null;
- return {v:1,sound:d.sound!==false,pin:typeof d.pin==='string'?d.pin:null,
+ const pin=typeof d.pin==='string'?d.pin:null;
+ // Version 1 started with an example profile. Without a PIN nobody could add or edit profiles,
+ // so on those devices every saved profile is that example: remove it.
+ if((d.v||1)<2&&!pin) d.kids=[];
+ return {v:2,sound:d.sound!==false,pin,
   kids:d.kids.filter(k=>k&&k.id).slice(0,40).map(k=>{const o=k.ov||{};return {
    id:String(k.id),name:String(k.name||'Elf').slice(0,20),age:clamp(parseInt(k.age,10)||9,3,17),avatar:AVATARS.includes(k.avatar)?k.avatar:'🧝',
    ov:{mode:['default','nice','naughty'].includes(o.mode)?o.mode:'default',deeds:strs(o.deeds),notes:strs(o.notes),actions:strs(o.actions),days:clamp(parseInt(o.days,10)||3,1,30),once:!!o.once},
@@ -755,8 +764,10 @@ let screen='home';
 function show(id){$$('.screen').forEach(s=>s.classList.toggle('on',s.id===id));screen=id;window.scrollTo(0,0)}
 function verdictChip(h){return `<span class="chip ${h.v}">${h.v==='nice'?'Nice':'Probation'} ${h.s}%</span>`}
 function renderHome(){
- const box=$('#kids');
- if(!D.kids.length){box.innerHTML='<p class="empty">No subjects on file yet. The scanner is waiting for new registrations from the North Pole.</p>';return}
+ const box=$('#kids');$('#kh').hidden=!D.kids.length;
+ if(!D.kids.length){box.innerHTML=D.pin
+  ?'<p class="empty">No subjects on file yet. The scanner is waiting for new registrations from the North Pole.</p>'
+  :'<div class="setup"><h3>Set up the scanner</h3><p>Grown-ups: create a 4-digit supervisor PIN, then add a profile for each kid. This message only appears until a PIN exists, and the supervisor console stays hidden from kids after that.</p><button class="btn gold" id="setupBtn" type="button">Start setup</button></div>';return}
  box.innerHTML=D.kids.map(k=>{const last=k.hist[k.hist.length-1];
   return `<button class="kid" type="button" data-id="${esc(k.id)}" aria-label="Start scan for ${esc(k.name)}">
    <span class="av" aria-hidden="true">${esc(k.avatar)}</span>
@@ -1017,7 +1028,7 @@ const PIN={mode:'',buf:'',first:'',fails:0,lockUntil:0,msgT:'',msgE:false,
   const b=this.buf;this.buf='';this.msgT='';this.msgE=false;
   if(this.mode==='create'||this.mode==='change'){this.first=b;this.mode=this.mode==='create'?'confirm':'change2'}
   else if(this.mode==='confirm'||this.mode==='change2'){
-   if(b===this.first){const changed=this.mode==='change2';D.pin=hashPin(b);save();this.close();S('ok');if(changed)toast('Supervisor PIN updated');else Parent.open();return}
+   if(b===this.first){const changed=this.mode==='change2';D.pin=hashPin(b);save();this.close();S('ok');if(changed)toast('Supervisor PIN updated');else{Parent.firstRun=true;Parent.open();if(!D.kids.length)profileForm(null)}return}
    this.mode=this.mode==='confirm'?'create':'change';this.err('Those PINs did not match. Start again.');
   }else if(this.mode==='enter'){
    if(hashPin(b)===D.pin){this.fails=0;this.close();S('ok');Parent.open();return}
@@ -1037,9 +1048,9 @@ function confirmBox(title,text,okLabel,danger){
   Sheet.onClose=()=>done(false)});
 }
 const lines=v=>String(v||'').split(/\n+/).map(s=>s.trim().slice(0,160)).filter(Boolean).slice(0,6);
-const Parent={
+const Parent={firstRun:false,
  open(){const p=$('#parent');p.classList.add('on');document.body.style.overflow='hidden';this.render();p.scrollTop=0},
- close(){const p=$('#parent');p.classList.remove('on');p.innerHTML='';document.body.style.overflow='';renderHome()},
+ close(){this.firstRun=false;const p=$('#parent');p.classList.remove('on');p.innerHTML='';document.body.style.overflow='';renderHome()},
  get on(){return $('#parent').classList.contains('on')},
  row(k){
   const o=k.ov,last=k.hist[k.hist.length-1],once=o.once?' · next scan only':'';
@@ -1051,9 +1062,10 @@ const Parent={
  render(){
   $('#parent').innerHTML=`<div class="pc">
   <header><div><h2>Workshop supervisor console</h2><p class="lead">For grown-ups only. Nothing on the scanner screens shows that this console exists. Everything is saved on this device only.</p></div><button class="btn" type="button" data-a="exit">Lock and exit</button></header>
+  ${this.firstRun?'<p class="tipnote"><b>PIN saved.</b> Add a profile for each kid with <b>Add profile</b>. To come back to this console later, tap the North Pole logo on the home screen 5 times quickly.</p>':''}
   ${store.ok?'':'<p class="warn">This browser is not letting the app save, so changes last only until the page is closed.</p>'}
   <section class="psec"><div class="sech"><h3>Elves-in-training</h3><button class="btn pri sm" type="button" data-a="add">Add profile</button></div>
-  ${D.kids.length?D.kids.map(k=>this.row(k)).join(''):'<p class="muted">No profiles yet. Add one to start scanning.</p>'}</section>
+  ${D.kids.length?D.kids.map(k=>this.row(k)).join(''):'<p class="muted">No profiles yet. Tap Add profile once for each kid.</p>'}</section>
   <section class="psec"><h3>Device settings</h3>
    <div class="srow"><div><b>Sound effects</b><small>Beeps, hum, sleigh bells, drumroll and chimes.</small></div><button class="tog" type="button" role="switch" aria-checked="${D.sound}" aria-label="Sound effects" data-a="sound"><i></i></button></div>
    <div class="srow"><div><b>Supervisor PIN</b><small>Asked for every time this console opens.</small></div><button class="btn sm" type="button" data-a="pin">Change PIN</button></div>
@@ -1078,23 +1090,27 @@ const Parent={
   if(a==='del'&&k){confirmBox(`Delete ${k.name}?`,'This removes the profile, its verdict setting and its scan history from this device.','Delete profile',true).then(ok=>{if(!ok)return;D.kids=D.kids.filter(x=>x!==k);save();this.render();toast('Profile deleted')});return}
   if(a==='sound'){setSound(!D.sound);this.render();return}
   if(a==='pin'){PIN.open('change');return}
-  if(a==='reset'){confirmBox('Reset all data?','Every profile, scan history, verdict setting and the PIN will be deleted. The example profile comes back.','Reset everything',true).then(ok=>{if(!ok)return;D=seed();save();Snd.setOn(true);syncMute();this.close();toast('All data reset')});return}
+  if(a==='reset'){confirmBox('Reset all data?','Every profile, scan history, verdict setting and the PIN will be deleted, and the scanner goes back to first-time setup.','Reset everything',true).then(ok=>{if(!ok)return;D=seed();save();Snd.setOn(true);syncMute();this.close();toast('All data reset')});return}
  }
 };
 function profileForm(k){
- const isNew=!k,cur=k||{name:'',age:9,avatar:'🧝'};let av=cur.avatar;
+ const isNew=!k,used=D.kids.map(x=>x.avatar),cur=k||{name:'',age:9,avatar:AVATARS.find(a=>!used.includes(a))||'🧝'};let av=cur.avatar;
  Sheet.open(`<form id="fP" novalidate><h3>${isNew?'Add profile':'Edit profile'}</h3>
   <label for="fName">Name</label><input id="fName" type="text" maxlength="20" autocomplete="off" autocapitalize="words" value="${esc(cur.name)}">
   <p class="ferr" id="fErr" hidden>Please enter a name.</p>
   <label for="fAge">Age</label><input id="fAge" type="number" inputmode="numeric" min="3" max="17" value="${cur.age}">
   <fieldset><legend>Avatar</legend><div class="emo" role="radiogroup" aria-label="Avatar">${AVATARS.map(a=>`<button type="button" role="radio" aria-checked="${a===av}" data-e="${a}" aria-label="Avatar ${a}">${a}</button>`).join('')}</div></fieldset>
-  <div class="factions"><button type="button" class="btn" data-x>Cancel</button><button type="submit" class="btn pri">Save profile</button></div></form>`,b=>{
+  <div class="factions"><button type="button" class="btn" data-x>Cancel</button>${isNew?'<button type="button" class="btn" id="fMore">Save and add another</button>':''}<button type="submit" class="btn pri">Save profile</button></div></form>`,b=>{
   $('.emo',b).addEventListener('click',e=>{const t=e.target.closest('[data-e]');if(!t)return;av=t.dataset.e;S('tap');$$('.emo button',b).forEach(x=>x.setAttribute('aria-checked',String(x===t)))});
-  $('#fP',b).addEventListener('submit',e=>{e.preventDefault();
+  const commit=more=>{
    const name=$('#fName',b).value.trim().replace(/\s+/g,' ').slice(0,20);if(!name){$('#fErr',b).hidden=false;$('#fName',b).focus();return}
    let age=parseInt($('#fAge',b).value,10);if(!(age>=3&&age<=17))age=cur.age||9;
    if(isNew)D.kids.push({id:uid(),name,age,avatar:av,ov:blankOv(),hist:[]});else Object.assign(k,{name,age,avatar:av});
-   save();Sheet.close();Parent.render();toast(isNew?'Profile added':'Profile saved')});
+   save();Parent.render();
+   if(more){profileForm(null);toast(`${name} added. Ready for the next kid.`);const f=$('#fName');if(f)f.focus()}
+   else{Sheet.close();toast(isNew?`${name} added`:'Profile saved')}};
+  $('#fP',b).addEventListener('submit',e=>{e.preventDefault();commit(false)});
+  const more=$('#fMore',b);if(more)more.addEventListener('click',()=>commit(true));
  });
 }
 function verdictForm(k){
@@ -1134,7 +1150,7 @@ function init(){
  setInterval(tick,1000);
  const rep=()=>{const e=$('#rep');if(e)e.textContent=reportsN.toLocaleString()};rep();setInterval(()=>{reportsN+=ri(0,3);rep()},2600);
  const unlock=()=>Snd.init();['pointerdown','touchend','click','keydown'].forEach(t=>document.addEventListener(t,unlock,true));
- $('#kids').addEventListener('click',e=>{const b=e.target.closest('.kid');if(b){Snd.init();S('tap');startScan(b.dataset.id)}});
+ $('#kids').addEventListener('click',e=>{if(e.target.closest('#setupBtn')){Snd.init();S('tap');PIN.open(D.pin?'enter':'create');return}const b=e.target.closest('.kid');if(b){Snd.init();S('tap');startScan(b.dataset.id)}});
  $('#abort').addEventListener('click',()=>{S('tap');goHome()});
  $('#mute').addEventListener('click',()=>{setSound(!D.sound);if(D.sound)S('tap');if(Parent.on)Parent.render()});
  let taps=[];
